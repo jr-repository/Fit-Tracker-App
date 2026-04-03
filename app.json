@@ -16,6 +16,13 @@
     },
     "android": {
       "package": "com.fittracker.fittrackermobile"
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "0e1b87ee-864d-4926-8753-a194b1315ec8"
+      }
+    },
+    "owner": "richyjohannes"
   }
 }
