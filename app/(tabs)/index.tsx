@@ -82,8 +82,32 @@ export default function DashboardScreen() {
   // Hitung total latihan aktif di hari tersebut
   const totalWorkouts = safeWorkoutPlans.filter(wp => wp.ulangiHarian || (wp.hariAktif || []).length === 0 || (wp.hariAktif || []).includes(dayOfWeek)).length;
 
-  // Mencari 2 Tugas Selanjutnya yang BELUM selesai di hari tersebut
-  const pendingPlans = todayPlans.filter(p => !completedItems.find(i => i.planId === p.id && i.tipe === p.tipe));
+  // Mencari tugas yang BELUM selesai dan BELUM TERLEWAT
+  let missedCount = 0;
+  const pendingPlans = todayPlans.filter(p => {
+    // 1. Cek apakah sudah selesai dicentang
+    const isCompleted = completedItems.some(i => i.planId === p.id && i.tipe === p.tipe);
+    if (isCompleted) return false;
+
+    // 2. Cek apakah waktunya sudah terlewat
+    if (isToday) {
+      const now = new Date();
+      const safeWaktu = p.waktu || '00:00';
+      const [h, m] = safeWaktu.split(':').map(Number);
+      const planEnd = new Date();
+      planEnd.setHours(h || 0, (m || 0) + (p.durasiMenit || 0), 0);
+      
+      if (now > planEnd) {
+        missedCount++;
+        return false; // Waktu habis (terlewat), jangan ditampilkan sebagai "Tugas Berjalan"
+      }
+    } else if (selectedDate < new Date(new Date().setHours(0,0,0,0))) {
+      missedCount++;
+      return false; // Jika melihat hari kemarin, yang belum selesai otomatis terlewat
+    }
+    return true; // Masuk kriteria tugas berjalan
+  });
+  
   const nextTasks = pendingPlans.slice(0, 2);
 
   const formatRupiah = (value: number) => `Rp ${(value || 0).toLocaleString('id-ID')}`;
@@ -188,13 +212,23 @@ export default function DashboardScreen() {
           </View>
 
           {nextTasks.length === 0 ? (
-            <View style={tw`items-center justify-center flex-1`}>
-              <Ionicons name="trophy" size={40} color="#f59e0b" style={tw`mb-2`} />
-              <Text style={tw`text-lg font-bold text-white`}>Luar Biasa!</Text>
-              <Text style={tw`text-xs text-gray-400 text-center`}>Semua jadwal di tanggal ini selesai.</Text>
+            <View style={tw`items-center py-4`}>
+              {missedCount > 0 ? (
+                <>
+                  <Ionicons name="alert-circle" size={32} color="#f59e0b" />
+                  <Text style={tw`text-sm font-bold text-gray-800 mt-2`}>Tidak Ada Tugas Aktif</Text>
+                  <Text style={tw`text-xs text-gray-500 text-center`}>Ada {missedCount} tugas yang terlewat dan tidak dikerjakan.</Text>
+                </>
+              ) : (
+                <>
+                  <Ionicons name="trophy" size={32} color="#10b981" />
+                  <Text style={tw`text-sm font-bold text-gray-800 mt-2`}>Luar Biasa!</Text>
+                  <Text style={tw`text-xs text-gray-500 text-center`}>Semua jadwal di tanggal ini sudah diselesaikan.</Text>
+                </>
+              )}
             </View>
           ) : (
-            <View style={tw`flex-row items-center justify-center pt-2`}>
+            <View style={tw`flex-row items-center justify-center`}>
               {/* Task 1 (Sekarang) */}
               <View style={tw`items-center flex-1`}>
                 <Animated.View style={[tw`w-14 h-14 rounded-2xl items-center justify-center mb-3 shadow-lg border border-white/20 ${nextTasks[0].tipe === 'meal' ? 'bg-[#f59e0b]/80' : 'bg-[#3b82f6]/80'}`, { opacity: isToday ? pulseAnim : 1 }]}>

@@ -1,42 +1,33 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
-import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const api = axios.create({
-  baseURL: 'https://fittracker.devvisartikamovement.org/api/', // Mengarah ke hosting Anda
-  headers: {
-    'Content-Type': 'application/json',
-  },
+  baseURL: 'https://fittracker.devvisartikamovement.org/api/', 
+  timeout: 120000, // Waktu tunggu tetap 2 menit agar AI aman
 });
 
-// Interceptor: Otomatis menyisipkan Token Bearer di setiap request jika user sudah login
+// INTERCEPTOR REQUEST: Selalu tempelkan token ke setiap request
 api.interceptors.request.use(
   async (config) => {
-    try {
-      const token = await AsyncStorage.getItem('userToken');
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-      return config;
-    } catch (error) {
-      return config;
+    const token = await AsyncStorage.getItem('userToken');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
     }
+    return config;
   },
   (error) => {
     return Promise.reject(error);
   }
 );
 
-// Interceptor untuk menangani error jaringan global
+// INTERCEPTOR RESPONSE: MENCEGAH AUTO-LOGOUT
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (!error.response) {
-      Alert.alert('Network Error', 'Gagal terhubung ke server. Periksa koneksi internet Anda.');
-    } else if (error.response.status === 401) {
-      // Jika token expired / tidak valid
-      AsyncStorage.removeItem('userToken');
-    }
+    // Apapun error yang terjadi (jaringan putus, server gangguan, dll),
+    // aplikasi TIDAK AKAN PERNAH menghapus token dari AsyncStorage.
+    // User akan tetap berada di dalam aplikasi selamanya sampai klik Logout.
+    
     return Promise.reject(error);
   }
 );

@@ -1,16 +1,10 @@
+import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
-import { create } from 'zustand';
 import api from '../lib/api';
 import type {
-  DailyCheckItem,
-  DailyProgress,
-  Exercise,
-  FoodItem,
-  GoalSetting,
-  MealPlan,
-  UserProfile,
-  WorkoutPlan
+  UserProfile, GoalSetting, FoodItem, MealPlan, Exercise,
+  WorkoutPlan, DailyProgress, DailyCheckItem
 } from '../types';
 
 interface AppState {
@@ -23,7 +17,7 @@ interface AppState {
   exercises: Exercise[];
   workoutPlans: WorkoutPlan[];
   dailyProgress: DailyProgress[];
-  waNotif: boolean; // State baru untuk Notifikasi WA
+  waNotif: boolean;
   isLoading: boolean;
 
   checkLogin: () => Promise<void>;
@@ -51,33 +45,21 @@ interface AppState {
   updateWorkoutPlan: (id: string, w: Partial<WorkoutPlan>) => Promise<void>;
   deleteWorkoutPlan: (id: string) => Promise<void>;
 
-  toggleDailyItem: (tanggal: string, planId: string, tipe: 'meal' | 'workout') => Promise<void>;
-  toggleWaNotif: (status: boolean) => Promise<void>; // Fungsi baru update WA
+  toggleDailyItem: (tanggal: string, planId: string, tipe: 'meal' | 'workout', photos?: any[]) => Promise<boolean>;
+  toggleWaNotif: (status: boolean) => Promise<void>;
+
+  generateAI: (options: any) => Promise<any>;
+  applyAI: (aiData: any) => Promise<boolean>;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
-  token: null,
-  user: null,
-  profile: null,
-  goal: null,
-  foods: [],
-  mealPlans: [],
-  exercises: [],
-  workoutPlans: [],
-  dailyProgress: [],
-  waNotif: false,
-  isLoading: false,
+  token: null, user: null, profile: null, goal: null, foods: [], mealPlans: [], exercises: [], workoutPlans: [], dailyProgress: [], waNotif: false, isLoading: false,
 
   checkLogin: async () => {
     try {
       const token = await AsyncStorage.getItem('userToken');
-      if (token) {
-        set({ token });
-        await get().fetchAllData();
-      }
-    } catch (e) {
-      console.log('Error checking token', e);
-    }
+      if (token) { set({ token }); await get().fetchAllData(); }
+    } catch (e) {}
   },
 
   login: async (data) => {
@@ -105,17 +87,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       return true;
     } catch (error: any) {
       set({ isLoading: false });
-      Alert.alert('Registrasi Gagal', error.response?.data?.message || 'Gagal mendaftar.');
+      Alert.alert('Gagal', error.response?.data?.message || 'Gagal mendaftar.');
       return false;
     }
   },
 
   logout: async () => {
-    try {
-      await api.post('auth/logout');
-    } catch (error) {
-      console.log('Server logout failed, clearing local session anyway.');
-    } finally {
+    try { await api.post('auth/logout'); } catch (error) {} 
+    finally {
       await AsyncStorage.removeItem('userToken');
       set({ token: null, user: null, profile: null, goal: null, foods: [], mealPlans: [], exercises: [], workoutPlans: [], dailyProgress: [], waNotif: false });
     }
@@ -123,16 +102,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   fetchAllData: async () => {
     try {
-      // Tambahkan request setting user (WA) ke dalam antrian load
       const [profRes, goalRes, foodRes, exRes, mpRes, wpRes, dpRes, userRes] = await Promise.allSettled([
-        api.get('profile'),
-        api.get('goal'),
-        api.get('foods'),
-        api.get('exercises'),
-        api.get('meal-plans'),
-        api.get('workout-plans'),
-        api.get('daily-progress'),
-        api.get('user/settings') // Fetch setting WA
+        api.get('profile'), api.get('goal'), api.get('foods'), api.get('exercises'),
+        api.get('meal-plans'), api.get('workout-plans'), api.get('daily-progress'), api.get('user/settings')
       ]);
 
       set({
@@ -145,145 +117,92 @@ export const useAppStore = create<AppState>((set, get) => ({
         dailyProgress: dpRes.status === 'fulfilled' ? (dpRes.value.data.data || []) : [],
         waNotif: userRes.status === 'fulfilled' ? (userRes.value.data.data?.wa_notif || false) : false
       });
-    } catch (error) {
-      console.log('Error fetching initial data', error);
-    }
+    } catch (error) {}
   },
 
-  setProfile: async (p) => {
-    try {
-      await api.post('profile', p);
-      set({ profile: p });
-      Alert.alert('Sukses', 'Profil berhasil disimpan.');
-    } catch (error: any) { Alert.alert('Error', error.response?.data?.message || 'Terjadi kesalahan.'); }
-  },
+  setProfile: async (p) => { try { await api.post('profile', p); set({ profile: p }); Alert.alert('Sukses', 'Profil disimpan.'); } catch (error: any) {} },
+  setGoal: async (g) => { try { await api.post('goal', g); set({ goal: g }); Alert.alert('Sukses', 'Tujuan disimpan.'); } catch (error: any) {} },
 
-  setGoal: async (g) => {
-    try {
-      await api.post('goal', g);
-      set({ goal: g });
-      Alert.alert('Sukses', 'Tujuan berhasil disimpan.');
-    } catch (error: any) { Alert.alert('Error', error.response?.data?.message || 'Terjadi kesalahan.'); }
-  },
+  addFood: async (f) => { try { await api.post('foods', f); set((s) => ({ foods: [...(s.foods || []), f] })); } catch (e) {} },
+  updateFood: async (id, f) => { try { await api.put(`foods/${id}`, f); set((s) => ({ foods: (s.foods || []).map((x) => x.id === id ? { ...x, ...f } : x) })); } catch (e) {} },
+  deleteFood: async (id) => { try { await api.delete(`foods/${id}`); set((s) => ({ foods: (s.foods || []).filter((x) => x.id !== id) })); } catch (e) {} },
 
-  addFood: async (f) => {
-    try {
-      await api.post('foods', f);
-      set((s) => ({ foods: [...(s.foods || []), f] }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal tambah makanan.'); }
-  },
-  updateFood: async (id, f) => {
-    try {
-      await api.put(`foods/${id}`, f);
-      set((s) => ({ foods: (s.foods || []).map((x) => x.id === id ? { ...x, ...f } : x) }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal edit makanan.'); }
-  },
-  deleteFood: async (id) => {
-    try {
-      await api.delete(`foods/${id}`);
-      set((s) => ({ foods: (s.foods || []).filter((x) => x.id !== id) }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal hapus makanan.'); }
-  },
+  addExercise: async (e) => { try { await api.post('exercises', e); set((s) => ({ exercises: [...(s.exercises || []), e] })); } catch (e) {} },
+  updateExercise: async (id, e) => { try { await api.put(`exercises/${id}`, e); set((s) => ({ exercises: (s.exercises || []).map((x) => x.id === id ? { ...x, ...e } : x) })); } catch (e) {} },
+  deleteExercise: async (id) => { try { await api.delete(`exercises/${id}`); set((s) => ({ exercises: (s.exercises || []).filter((x) => x.id !== id) })); } catch (e) {} },
 
-  addExercise: async (e) => {
-    try {
-      await api.post('exercises', e);
-      set((s) => ({ exercises: [...(s.exercises || []), e] }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal tambah latihan.'); }
-  },
-  updateExercise: async (id, e) => {
-    try {
-      await api.put(`exercises/${id}`, e);
-      set((s) => ({ exercises: (s.exercises || []).map((x) => x.id === id ? { ...x, ...e } : x) }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal edit latihan.'); }
-  },
-  deleteExercise: async (id) => {
-    try {
-      await api.delete(`exercises/${id}`);
-      set((s) => ({ exercises: (s.exercises || []).filter((x) => x.id !== id) }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal hapus latihan.'); }
-  },
+  addMealPlan: async (m) => { try { await api.post('meal-plans', m); set((s) => ({ mealPlans: [...(s.mealPlans || []), m] })); } catch (e) {} },
+  updateMealPlan: async (id, m) => { try { await api.put(`meal-plans/${id}`, m); set((s) => ({ mealPlans: (s.mealPlans || []).map((x) => x.id === id ? { ...x, ...m } : x) })); } catch (e) {} },
+  deleteMealPlan: async (id) => { try { await api.delete(`meal-plans/${id}`); set((s) => ({ mealPlans: (s.mealPlans || []).filter((x) => x.id !== id) })); } catch (e) {} },
 
-  addMealPlan: async (m) => {
-    try {
-      await api.post('meal-plans', m);
-      set((s) => ({ mealPlans: [...(s.mealPlans || []), m] }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal tambah jadwal makan.'); }
-  },
-  updateMealPlan: async (id, m) => {
-    try {
-      await api.put(`meal-plans/${id}`, m);
-      set((s) => ({ mealPlans: (s.mealPlans || []).map((x) => x.id === id ? { ...x, ...m } : x) }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal edit jadwal makan.'); }
-  },
-  deleteMealPlan: async (id) => {
-    try {
-      await api.delete(`meal-plans/${id}`);
-      set((s) => ({ mealPlans: (s.mealPlans || []).filter((x) => x.id !== id) }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal hapus jadwal makan.'); }
-  },
+  addWorkoutPlan: async (w) => { try { await api.post('workout-plans', w); set((s) => ({ workoutPlans: [...(s.workoutPlans || []), w] })); } catch (e) {} },
+  updateWorkoutPlan: async (id, w) => { try { await api.put(`workout-plans/${id}`, w); set((s) => ({ workoutPlans: (s.workoutPlans || []).map((x) => x.id === id ? { ...x, ...w } : x) })); } catch (e) {} },
+  deleteWorkoutPlan: async (id) => { try { await api.delete(`workout-plans/${id}`); set((s) => ({ workoutPlans: (s.workoutPlans || []).filter((x) => x.id !== id) })); } catch (e) {} },
 
-  addWorkoutPlan: async (w) => {
+  toggleDailyItem: async (tanggal, planId, tipe, photos) => {
     try {
-      await api.post('workout-plans', w);
-      set((s) => ({ workoutPlans: [...(s.workoutPlans || []), w] }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal tambah jadwal latihan.'); }
-  },
-  updateWorkoutPlan: async (id, w) => {
-    try {
-      await api.put(`workout-plans/${id}`, w);
-      set((s) => ({ workoutPlans: (s.workoutPlans || []).map((x) => x.id === id ? { ...x, ...w } : x) }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal edit jadwal latihan.'); }
-  },
-  deleteWorkoutPlan: async (id) => {
-    try {
-      await api.delete(`workout-plans/${id}`);
-      set((s) => ({ workoutPlans: (s.workoutPlans || []).filter((x) => x.id !== id) }));
-    } catch (error: any) { Alert.alert('Error', 'Gagal hapus jadwal latihan.'); }
-  },
+      const isMultipart = photos && photos.length > 0;
+      let payload: any;
+      let headers: any = {};
 
-  toggleDailyItem: async (tanggal, planId, tipe) => {
-    try {
-      await api.post('daily-progress', { date: tanggal, plan_id: planId, type: tipe });
+      if (isMultipart) {
+        payload = new FormData();
+        payload.append('date', tanggal);
+        payload.append('plan_id', planId);
+        payload.append('type', tipe);
+        
+        photos.forEach((photo) => {
+          let filename = photo.uri.split('/').pop() || 'image.jpg';
+          let match = /\.(\w+)$/.exec(filename);
+          let mimeType = match ? `image/${match[1]}` : `image/jpeg`;
+          
+          payload.append('photos[]', { uri: photo.uri, name: filename, type: mimeType } as any);
+        });
+        headers['Content-Type'] = 'multipart/form-data';
+      } else {
+        payload = { date: tanggal, plan_id: planId, type: tipe };
+      }
+
+      const response = await api.post('daily-progress', payload, { headers });
+      const uploadedPhotoUrls = response.data.data?.photos || [];
+
       set((s) => {
         const safeProgress = s.dailyProgress || [];
         const existing = safeProgress.find((d) => d.tanggal === tanggal);
         if (existing) {
           const itemIdx = (existing.items || []).findIndex((i) => i.planId === planId && i.tipe === tipe);
-          let newItems: DailyCheckItem[];
+          let newItems: any[];
           if (itemIdx >= 0) {
-            newItems = existing.items.map((item, i) =>
-              i === itemIdx ? { ...item, selesai: !item.selesai, waktuSelesai: !item.selesai ? new Date().toISOString() : undefined } : item
-            );
+            newItems = existing.items.map((item, i) => i === itemIdx ? { ...item, selesai: !item.selesai, waktuSelesai: !item.selesai ? new Date().toISOString() : undefined, photos: !item.selesai ? uploadedPhotoUrls : [] } : item);
           } else {
-            newItems = [...(existing.items || []), { planId, tipe, selesai: true, waktuSelesai: new Date().toISOString() }];
+            newItems = [...(existing.items || []), { planId, tipe, selesai: true, waktuSelesai: new Date().toISOString(), photos: uploadedPhotoUrls }];
           }
           return { dailyProgress: safeProgress.map((d) => d.tanggal === tanggal ? { ...d, items: newItems } : d) };
         } else {
-          return {
-            dailyProgress: [...safeProgress, {
-              tanggal,
-              items: [{ planId, tipe, selesai: true, waktuSelesai: new Date().toISOString() }]
-            }]
-          };
+          return { dailyProgress: [...safeProgress, { tanggal, items: [{ planId, tipe, selesai: true, waktuSelesai: new Date().toISOString(), photos: uploadedPhotoUrls }] }] };
         }
       });
-    } catch (error: any) {
-      Alert.alert('Error', 'Gagal menyimpan progres.');
+      return true;
+    } catch (error: any) { 
+      Alert.alert('Gagal', error.response?.data?.message || 'Gagal menyimpan progres.'); 
+      return false;
     }
   },
 
-  // === Fungsi Update Toggle WhatsApp ===
   toggleWaNotif: async (status) => {
-    // Optimistic Update (Ubah UI langsung agar terasa cepat)
     const prevStatus = get().waNotif;
     set({ waNotif: status });
-    try {
-      await api.post('user/settings', { wa_notif: status });
-    } catch (error: any) {
-      // Revert jika gagal (kembalikan ke awal)
-      set({ waNotif: prevStatus });
-      Alert.alert('Error', error.response?.data?.message || 'Gagal mengubah pengaturan WhatsApp. Silakan periksa koneksi internet Anda.');
-    }
+    try { await api.post('user/settings', { wa_notif: status }); } catch (error: any) { set({ waNotif: prevStatus }); }
+  },
+
+  generateAI: async (options) => {
+    try { const res = await api.post('ai/generate', { profile: get().profile, goal: get().goal, options }); return res.data.data; } 
+    catch (error: any) { Alert.alert('AI Error', error.response?.data?.message || 'Gagal menghasilkan rekomendasi.'); return null; }
+  },
+
+  applyAI: async (aiData) => {
+    set({ isLoading: true });
+    try { await api.post('ai/apply', aiData); await get().fetchAllData(); set({ isLoading: false }); Alert.alert('Berhasil', 'Rekomendasi AI sukses diaplikasikan!'); return true; } 
+    catch (error: any) { set({ isLoading: false }); Alert.alert('Apply Error', error.response?.data?.message || 'Gagal menyimpan data.'); return false; }
   }
 }));
